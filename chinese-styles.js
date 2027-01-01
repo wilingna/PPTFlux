@@ -44,16 +44,26 @@
     return { size: fit(text, max, cols, lines, 2.1), html: esc(text) };
   }
   const NUM = /(?:[$¥€£]\s*)?\d[\d,.]*\s*(?:%|％|倍|万|亿|千|百|人|个|年|月|天|周|日|次|小时|分钟|秒|元|家|款|x\b|k\b|K\b|M\b|B\b)?/;
-  /** Split a bullet into its number and the words around it. */
+  /** Split a bullet into its number, what the number is, and the explanation. */
   function stat(b) {
-    const m = b.strong.match(NUM) || b.desc.match(NUM);
-    if (!m) return { num: '', label: b.strong, desc: b.desc };
-    const inStrong = b.strong.includes(m[0]);
-    // "3 times", "41 days": the unit belongs to the number.
-    if (inStrong && b.desc && b.strong.trim().startsWith(m[0].trim()) && width(b.strong) <= 7) return { num: b.strong.trim(), label: b.desc, desc: '' };
-    const label = inStrong ? b.strong.replace(m[0], '').replace(/^[：:，,\s]+|[：:，,\s]+$/g, '') : b.strong;
-    return { num: m[0].trim(), label: label || b.desc, desc: label ? b.desc : '' };
+    const strong = b.strong.trim(), desc = (b.desc || '').trim();
+    // "about" belongs to the number it qualifies.
+    const about = new RegExp('(?:约|近|超过?|不到|~|≈|about |over |nearly )?' + NUM.source, 'i');
+    let m = strong.match(about);
+    if (m) {
+      // "3 times", "41 days": the unit belongs to the number.
+      if (desc && strong.startsWith(m[0].trim()) && width(strong) <= 7) return { num: strong, label: desc, desc: '' };
+      const label = strong.replace(m[0], '').replace(/^[：:，,\s]+|[：:，,\s]+$/g, '');
+      return { num: m[0].trim(), label: label || desc, desc: label ? desc : '' };
+    }
+    // A number further into the explanation is part of a sentence. Leave it there.
+    m = desc.match(about);
+    if (m && m.index === 0) return { num: m[0].trim(), label: strong, desc: desc.slice(m[0].length).replace(/^[：:，,\s]+/, '') };
+    return { num: '', label: strong, desc };
   }
+  const note = x => x.num
+    ? `<span>${esc(x.label)}</span>${x.desc ? `<span class="more">${esc(x.desc)}</span>` : ''}`
+    : `<span>${esc(x.desc)}</span>`;
   const bulletsOf = (s, n) => (s.bullets || []).slice(0, n);
 
   /** A Chinese title as vertical columns, broken at punctuation. Null when it would not suit one. */
@@ -245,8 +255,8 @@
     },
     data(s, c) {
       const st = bulletsOf(s, 4).map(stat), main = st[0] || { num: '', label: '', desc: '' }, big = main.num || main.label;
-      const rest = st.slice(1).map(x => `<li class="rv"><b>${esc(x.num || x.label)}</b><span>${esc(x.num ? x.label : x.desc)}</span></li>`).join('');
-      return shell('ink', c.n, c.t, '', `<div class="cn-split"><div class="cn-circle rv">${enso(c.i)}<div class="cn-circle-in"><strong ${circle(main, big, 8.6, 19)}>${esc(big)}</strong><span>${esc(main.num ? main.label : main.desc)}</span></div></div>
+      const rest = st.slice(1).map(x => `<li class="rv"><b${x.num ? '' : ' class="t"'}>${esc(x.num || x.label)}</b>${note(x)}</li>`).join('');
+      return shell('ink', c.n, c.t, '', `<div class="cn-split"><div class="cn-circle rv">${enso(c.i)}<div class="cn-circle-in"><strong ${circle(main, big, 8.6, 19)}>${esc(big)}</strong>${note(main)}</div></div>
         <div class="cn-side">${heading(s, '', 4, 43, 3)}${para(s.insight)}<ul class="cn-stats">${rest}</ul></div></div>`);
     },
     process(s, c) {
@@ -290,8 +300,8 @@
     },
     data(s, c) {
       const st = bulletsOf(s, 4).map(stat), main = st[0] || { num: '', label: '', desc: '' }, big = main.num || main.label;
-      const rest = st.slice(1).map(x => `<li class="rv"><b>${esc(x.num || x.label)}</b><span>${esc(x.num ? x.label : x.desc)}</span></li>`).join('');
-      return shell('dh', c.n, c.t, '', `<div class="cn-split"><div class="cn-circle rv"><svg class="cn-ring" viewBox="-202 -202 404 404" aria-hidden="true">${halo(112)}</svg><div class="cn-circle-in"><strong ${circle(main, big, 6.6, 14.5)}>${esc(big)}</strong><span>${esc(main.num ? main.label : main.desc)}</span></div></div>
+      const rest = st.slice(1).map(x => `<li class="rv"><b${x.num ? '' : ' class="t"'}>${esc(x.num || x.label)}</b>${note(x)}</li>`).join('');
+      return shell('dh', c.n, c.t, '', `<div class="cn-split"><div class="cn-circle rv"><svg class="cn-ring" viewBox="-202 -202 404 404" aria-hidden="true">${halo(112)}</svg><div class="cn-circle-in"><strong ${circle(main, big, 6.6, 14.5)}>${esc(big)}</strong>${note(main)}</div></div>
         <div class="cn-side">${heading(s, '', 4, 43, 3)}${para(s.insight)}<ul class="cn-stats">${rest}</ul></div></div>`);
     },
     process(s, c) {
@@ -346,6 +356,9 @@
 .cn-stats{display:flex;gap:calc(3.2*var(--u));margin-top:calc(3*var(--u))}
 .cn-stats li{flex:1;border-top:1px solid var(--line);padding-top:calc(1.2*var(--u))}
 .cn-stats b{font-size:calc(2.9*var(--u));line-height:1.2}
+.cn-stats b.t{font-size:calc(2*var(--u));line-height:1.5}
+.cn-stats span{display:block}.cn-stats .more,.cn-circle-in .more{opacity:.75;font-size:calc(1.15*var(--u));margin-top:calc(.25*var(--u))}
+.dh .cn-circle-in .more{font-size:calc(1.05*var(--u))}
 .cn-pair{position:relative;display:grid;grid-template-columns:1fr 1fr;margin-top:calc(3*var(--u));height:calc(31*var(--u))}
 .cn-pair li+li{margin-top:calc(2.2*var(--u))}
 .cn-pair b{display:block;font-family:var(--fd);font-size:calc(2.2*var(--u));line-height:1.4}
